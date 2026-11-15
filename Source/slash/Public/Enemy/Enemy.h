@@ -14,6 +14,8 @@ class UWidgetComponent;
 class UHealthBarComponent;
 class UPawnSensingComponent;
 class ARangedWeapon;
+class UAnimSequence;
+class UAnimMontage;
 
 UCLASS()
 class SLASH_API AEnemy : public ABaseCharacter
@@ -81,6 +83,23 @@ private:
 	void FinishBurst();
 	void StopBurst();
 	void FaceCombatTarget(float DeltaTime);
+
+	/** 连发期间播放/停止枪械开火动作（全自动循环，停下后淡出） */
+	void PlayRifleFireAnimation();
+	void StopRifleFireAnimation();
+
+	/** 开火动作的动画序列，必须与敌人骨架一致（Swat 骨架用重定向后的版本） */
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	UAnimSequence* RifleFireAnimation;
+
+	/** 开火动作播放的 AnimBP 插槽；ABP_Swat 里是 DefaultSlot */
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	FName RifleFireSlotName = FName("DefaultSlot");
+
+	UPROPERTY()
+	UAnimMontage* RifleFireMontageInstance;
+
+	bool bRifleFirePlaying = false;
 
 	UFUNCTION()
 	void PawnSeen(APawn* SeenPawn);

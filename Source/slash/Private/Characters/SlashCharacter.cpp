@@ -151,7 +151,9 @@ void ASlashCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 	PlayerInputComponent->BindAction(FName("Aim"), IE_Pressed, this, &ASlashCharacter::StartAim);
 	PlayerInputComponent->BindAction(FName("Aim"), IE_Released, this, &ASlashCharacter::StopAim);
 	PlayerInputComponent->BindAction(FName("Reload"), IE_Pressed, this, &ASlashCharacter::ReloadWeapon);
-	PlayerInputComponent->BindAction(FName("SwitchWeapon"), IE_Pressed, this, &ASlashCharacter::SwitchWeapon);
+	// Q：短按切换武器，长按收起手上的武器
+	PlayerInputComponent->BindAction(FName("SwitchWeapon"), IE_Pressed, this, &ASlashCharacter::SwitchWeaponPressed);
+	PlayerInputComponent->BindAction(FName("SwitchWeapon"), IE_Released, this, &ASlashCharacter::SwitchWeaponReleased);
 }
 
 void ASlashCharacter::Jump()
@@ -206,6 +208,8 @@ void ASlashCharacter::Die(const FName& /*SectionName*/)
 	StopAim();
 	StopRifleFire();
 	StopRifleIdle();
+	GetWorldTimerManager().ClearTimer(WeaponHoldTimer);
+	bWeaponHoldTriggered = false;
 
 	if (EquippedRifle)
 	{
@@ -497,7 +501,8 @@ void ASlashCharacter::UpdateAimCamera(float DeltaTime)
 
 void ASlashCharacter::ReloadWeapon()
 {
-	if (EquippedRifle)
+	// 枪收在背上时不换弹
+	if (EquippedRifle && CombatMode == ECombatMode::ECM_Ranged)
 	{
 		EquippedRifle->Reload();
 		// 换弹会中断射击，开火动画也要跟着停
@@ -507,6 +512,11 @@ void ASlashCharacter::ReloadWeapon()
 
 void ASlashCharacter::SwitchWeapon()
 {
+	if (!IsUnoccupied())
+	{
+		return;
+	}
+
 	// 还没有步枪时，站在步枪旁边按 Q 也可以直接拾取（E 仍是通用拾取键）
 	if (!EquippedRifle && OverlappingItem)
 	{
@@ -521,6 +531,13 @@ void ASlashCharacter::SwitchWeapon()
 	{
 		if (!EquippedRifle)
 		{
+			// 只有匕首时，短按 Q 也能把收在腿上的匕首重新拿出来
+			if (EquippedMeleeWeapon && CharacterState == ECharacterState::ECS_Unequipped)
+			{
+				EquippedMeleeWeapon->AttachMeshToSocket(GetMesh(), FName("RightHandSocket"));
+				EquippedWeapon = EquippedMeleeWeapon;
+				CharacterState = ECharacterState::ECS_EquippedOneHandedWeapon;
+			}
 			return;
 		}
 
@@ -553,6 +570,92 @@ void ASlashCharacter::SwitchWeapon()
 	EquippedWeapon = EquippedMeleeWeapon;
 	CharacterState = ECharacterState::ECS_EquippedOneHandedWeapon;
 	CombatMode = ECombatMode::ECM_Melee;
+}
+
+void ASlashCharacter::SwitchWeaponPressed()
+{
+	if (ActionState == EActionState::EAS_Dead)
+	{
+		return;
+	}
+
+	bWeaponHoldTriggered = false;
+	GetWorldTimerManager().ClearTimer(WeaponHoldTimer);
+
+	if (WeaponHoldTime <= 0.f)
+	{
+		SwitchWeapon();
+		return;
+	}
+
+	GetWorldTimerManager().SetTimer(
+		WeaponHoldTimer, this, &ASlashCharacter::OnWeaponHoldComplete, WeaponHoldTime, false);
+}
+
+void ASlashCharacter::SwitchWeaponReleased()
+{
+	// 已经触发过长按：这次松开不再切枪
+	if (bWeaponHoldTriggered)
+	{
+		bWeaponHoldTriggered = false;
+		return;
+	}
+
+	// 没到长按阈值：当作短按，执行原来的切换逻辑
+	if (GetWorldTimerManager().IsTimerActive(WeaponHoldTimer))
+	{
+		GetWorldTimerManager().ClearTimer(WeaponHoldTimer);
+		SwitchWeapon();
+	}
+}
+
+void ASlashCharacter::OnWeaponHoldComplete()
+{
+	bWeaponHoldTriggered = true;
+	HolsterActiveWeapon();
+}
+
+void ASlashCharacter::HolsterActiveWeapon()
+{
+	if (ActionState != EActionState::EAS_Unoccupied || IsReloadingRifle())
+	{
+		return;
+	}
+
+	// 步枪在手上：放回背上
+	if (CombatMode == ECombatMode::ECM_Ranged)
+	{
+		if (!EquippedRifle)
+		{
+			return;
+		}
+
+		EquippedRifle->StopFire();
+		StopRifleFire();
+		StopAim();
+		StopRifleIdle();
+
+		EquippedRifle->AttachMeshToSocket(GetMesh(), FName("SpineSocket"));
+
+		// 枪收起后回到近战状态；如果背包里有匕首，保持“已收起”的引用，
+		// 这样 E 键还能把它抽出来
+		CombatMode = ECombatMode::ECM_Melee;
+		EquippedWeapon = EquippedMeleeWeapon;
+		CharacterState = ECharacterState::ECS_Unequipped;
+		SetWeaponCollisionEnabled(ECollisionEnabled::NoCollision);
+		return;
+	}
+
+	// 匕首在手上：收回大腿
+	if (EquippedMeleeWeapon &&
+		EquippedWeapon == EquippedMeleeWeapon &&
+		CharacterState != ECharacterState::ECS_Unequipped)
+	{
+		SetWeaponCollisionEnabled(ECollisionEnabled::NoCollision);
+		EquippedMeleeWeapon->AttachMeshToSocket(GetMesh(), FName("thighsocket"));
+		EquippedWeapon = EquippedMeleeWeapon;
+		CharacterState = ECharacterState::ECS_Unequipped;
+	}
 }
 
 void ASlashCharacter::PlayRifleIdle()

@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "BaseCharacter.h"
 #include "Characters/CharacterTypes.h"
+#include "TimerManager.h"
 #include "SlashCharacter.generated.h"
 
 class USpringArmComponent;
@@ -92,6 +93,19 @@ protected:
 
 	void ReloadWeapon();
 	void SwitchWeapon();
+
+	/** Q 键：短按切换武器，长按把当前手上的武器收到背上/大腿 */
+	void SwitchWeaponPressed();
+	void SwitchWeaponReleased();
+	void OnWeaponHoldComplete();
+	void HolsterActiveWeapon();
+
+	/** 长按 Q 判定时间（秒） */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
+	float WeaponHoldTime = 0.4f;
+
+	FTimerHandle WeaponHoldTimer;
+	bool bWeaponHoldTriggered = false;
 
 	/** 持枪站立/瞄准时播放的待机动画 */
 	void PlayRifleIdle();

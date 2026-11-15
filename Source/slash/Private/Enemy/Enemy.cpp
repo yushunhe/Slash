@@ -18,6 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 
 #include "Slash/Debug_macros.h"
 
@@ -418,6 +419,9 @@ void AEnemy::StartBurst()
 	bIsBurstFiring = true;
 	GetCharacterMovement()->bOrientRotationToMovement = false;
 
+	// 连发一开始就切到开火姿势，第一枪和动作同步
+	PlayRifleFireAnimation();
+
 	// 先设计时器再开第一枪：若第一枪就结束或换弹，计时器会被改写/清掉
 	GetWorldTimerManager().SetTimer(BurstTimer, this, &AEnemy::FireBurstShot, BurstFireInterval, true);
 	FireBurstShot();
@@ -466,10 +470,59 @@ void AEnemy::StopBurst()
 {
 	bIsBurstFiring = false;
 	GetWorldTimerManager().ClearTimer(BurstTimer);
+	StopRifleFireAnimation();
 	if (!IsDead())
 	{
 		GetCharacterMovement()->bOrientRotationToMovement = true;
 	}
+}
+
+void AEnemy::PlayRifleFireAnimation()
+{
+	if (bRifleFirePlaying || RifleFireAnimation == nullptr)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	UAnimInstance* AnimInstance = MeshComp ? MeshComp->GetAnimInstance() : nullptr;
+	if (AnimInstance == nullptr)
+	{
+		return;
+	}
+
+	// 连发期间循环播放；和玩家的开火动作一样走插槽，保留状态机里的移动/死亡姿态
+	constexpr int32 LoopCount = 100000;
+	RifleFireMontageInstance = AnimInstance->PlaySlotAnimationAsDynamicMontage(
+		RifleFireAnimation,
+		RifleFireSlotName,
+		0.1f,
+		0.15f,
+		1.f,
+		LoopCount,
+		0.f,
+		0.f);
+
+	bRifleFirePlaying = RifleFireMontageInstance != nullptr;
+}
+
+void AEnemy::StopRifleFireAnimation()
+{
+	if (!bRifleFirePlaying)
+	{
+		return;
+	}
+
+	if (USkeletalMeshComponent* MeshComp = GetMesh())
+	{
+		if (UAnimInstance* AnimInstance = MeshComp->GetAnimInstance())
+		{
+			AnimInstance->Montage_Stop(0.2f, RifleFireMontageInstance);
+		}
+	}
+
+	RifleFireMontageInstance = nullptr;
+	bRifleFirePlaying = false;
 }
 
 void AEnemy::FaceCombatTarget(float DeltaTime)
